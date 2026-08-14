@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Meeting Intelligence Platform</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- html2pdf for exporting summary to PDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+  <style>
+    .glass {
+      background: rgba(15, 23, 42, 0.75);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans h-screen flex flex-col overflow-hidden">
+
+  <!-- Header / Navigation Bar -->
+  <header class="h-16 border-b border-slate-800 px-6 flex items-center justify-between glass z-10">
+    <div class="flex items-center gap-3">
+      <div class="w-3 h-3 rounded-full bg-emerald-500 animate-pulse"></div>
+      <h1 class="font-bold text-lg tracking-wide text-white">AI Meeting Intelligence</h1>
+    </div>
+    
+    <div class="flex items-center gap-3">
+      <!-- REOPEN SUMMARY BUTTON (Reveals when summary is available) -->
+      <button id="reopen-mom-btn" onclick="openMomModal()" class="hidden px-3.5 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg transition shadow-lg shadow-indigo-600/20 flex items-center gap-1.5">
+        📋 View MoM Summary
+      </button>
+
+      <!-- Status Badge -->
+      <div id="status-badge" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-800 text-slate-300 border border-slate-700 flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-slate-400"></span>
+        <span id="status-text">Status: Ready</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main App Canvas -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- Video Area -->
+    <div class="flex-1 flex flex-col p-4 gap-4 bg-slate-900/50">
+      <div class="flex-1 rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 relative flex items-center justify-center">
+        <!-- Daily iframe / WebRTC Frame -->
+        <iframe id="video-frame" class="w-full h-full border-none" src="about:blank" allow="camera; microphone; display-capture"></iframe>
+        
+        <!-- Empty State Overlay -->
+        <div id="video-placeholder" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/90 text-center p-6">
+          <div class="w-16 h-16 rounded-2xl bg-indigo-600/20 text-indigo-400 flex items-center justify-center text-3xl mb-4 border border-indigo-500/30">
+            📹
+          </div>
+          <h2 class="text-xl font-semibold mb-2">No Active Call</h2>
+          <p class="text-sm text-slate-400 max-w-md mb-6">Click "Start Meeting" to load the WebRTC video frame and activate AI notes.</p>
+          <button onclick="startMeeting()" class="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-medium transition shadow-lg shadow-indigo-600/20">
+            Start Meeting
+          </button>
+        </div>
+      </div>
+
+      <!-- Controls Toolbar -->
+      <div class="h-16 glass rounded-xl px-6 flex items-center justify-between">
+        <div class="flex items-center gap-3">
+          <button id="mic-btn" onclick="toggleMic()" class="p-3 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition">🎙️ Mute Mic</button>
+          <button id="cam-btn" onclick="toggleCam()" class="p-3 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 transition">📹 Turn Off Camera</button>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <button onclick="toggleChat()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 rounded-lg text-slate-200 font-medium transition flex items-center gap-2">
+            💬 Toggle Chat
+          </button>
+          <button id="bot-btn" onclick="toggleBot()" disabled class="px-4 py-2 bg-indigo-600/50 text-slate-400 cursor-not-allowed rounded-lg font-medium transition flex items-center gap-2">
+            🤖 Deploy AI Assistant
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Sidebar: Live Chat Drawer -->
+    <div id="chat-sidebar" class="w-80 border-l border-slate-800 bg-slate-950 flex-col hidden transition-all duration-300">
+      <div class="p-4 border-b border-slate-800 flex justify-between items-center">
+        <h3 class="font-semibold text-slate-200">Meeting Chat</h3>
+        <button onclick="toggleChat()" class="text-slate-400 hover:text-white">✕</button>
+      </div>
+      <div id="chat-messages" class="flex-1 p-4 overflow-y-auto space-y-3 text-sm">
+        <div class="bg-slate-900 p-3 rounded-lg border border-slate-800 text-slate-400 text-xs italic">
+          Chat messages will appear here during the call.
+        </div>
+      </div>
+      <div class="p-3 border-t border-slate-800 flex gap-2">
+        <input id="chat-input" type="text" placeholder="Type a message..." class="flex-1 bg-slate-900 border border-slate-800 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:border-indigo-500">
+        <button onclick="sendChatMessage()" class="px-3 py-2 bg-indigo-600 hover:bg-indigo-500 rounded-lg text-sm font-medium">Send</button>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- MoM Summary Modal Popup -->
+  <div id="mom-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm z-50 flex items-center justify-center hidden p-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      
+      <!-- Modal Header -->
+      <div class="p-6 border-b border-slate-800 flex justify-between items-center bg-slate-950">
+        <div>
+          <h2 class="text-xl font-bold text-white flex items-center gap-2">
+            📋 AI Minutes of Meeting (MoM)
+          </h2>
+          <p class="text-xs text-slate-400 mt-1">Generated automatically by AI Executive Assistant</p>
+        </div>
+        <button onclick="closeMomModal()" class="text-slate-400 hover:text-white text-xl">✕</button>
+      </div>
+
+      <!-- Modal Body (Printable Area) -->
+      <div id="mom-content" class="p-6 overflow-y-auto space-y-6 text-slate-300">
+        <!-- Dynamic content injected via JS -->
+      </div>
+
+      <!-- Modal Footer -->
+      <div class="p-4 border-t border-slate-800 bg-slate-950 flex justify-end gap-3">
+        <button onclick="copyMarkdown()" class="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl font-medium transition text-sm flex items-center gap-2">
+          📋 Copy Markdown
+        </button>
+        <button onclick="downloadPDF()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-medium transition text-sm flex items-center gap-2">
+          📥 Download PDF
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = "http://127.0.0.1:8000";
+    let roomUrl = null;
+    let currentBotId = null;
+    let pollInterval = null;
+    let latestMomData = null;
+
+    let micMuted = false;
+    let camOff = false;
+
+    // Check for saved summary in localStorage on page load
+    window.addEventListener("DOMContentLoaded", () => {
+      const savedMom = localStorage.getItem("saved_mom");
+      if (savedMom) {
+        latestMomData = JSON.parse(savedMom);
+        renderMomModal(latestMomData);
+        // Keep modal hidden by default on fresh load, but reveal the top header button
+        document.getElementById("mom-modal").classList.add("hidden");
+        document.getElementById("reopen-mom-btn").classList.remove("hidden");
+      }
+    });
+
+    // 1. Start Meeting & Fetch Room URL
+    async function startMeeting() {
+      try {
+        const res = await fetch(`${API_BASE}/api/create-room`, { method: "POST" });
+        const data = await res.json();
+        roomUrl = data.url;
+
+        document.getElementById("video-frame").src = roomUrl;
+        document.getElementById("video-placeholder").classList.add("hidden");
+
+        const botBtn = document.getElementById("bot-btn");
+        botBtn.disabled = false;
+        botBtn.classList.remove("bg-indigo-600/50", "cursor-not-allowed", "text-slate-400");
+        botBtn.classList.add("bg-indigo-600", "hover:bg-indigo-500", "text-white");
+
+        updateStatus("🟢 Connected to Call", "emerald");
+      } catch (err) {
+        alert("Failed to connect. Make sure FastAPI server is running at http://127.0.0.1:8000");
+      }
+    }
+
+    // 2. Toggle Bot Deployment
+    async function toggleBot() {
+      if (!currentBotId) {
+        updateStatus("🤖 Deploying Bot...", "amber");
+        const res = await fetch(`${API_BASE}/api/start-recording`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ room_url: roomUrl })
+        });
+        const data = await res.json();
+        currentBotId = data.bot_id;
+
+        document.getElementById("bot-btn").innerText = "🔴 Remove AI Assistant";
+        updateStatus("🔴 AI Assistant Recording Live", "red");
+
+        // Start polling backend for status
+        pollInterval = setInterval(checkSummaryStatus, 2000);
+      } else {
+        await fetch(`${API_BASE}/api/stop-recording/${currentBotId}`, { method: "POST" });
+        document.getElementById("bot-btn").innerText = "🤖 Deploy AI Assistant";
+        updateStatus("⏳ Transcribing & Summarizing...", "amber");
+      }
+    }
+
+    // 3. Poll Backend for MoM Completion
+    async function checkSummaryStatus() {
+      if (!currentBotId) return;
+
+      try {
+        const res = await fetch(`${API_BASE}/api/meeting-summary/${currentBotId}`);
+        const data = await res.json();
+
+        if (data.status === "processing_ai") {
+          updateStatus("⏳ Transcribing & Summarizing...", "amber");
+        } else if (data.status === "completed" && data.mom) {
+          clearInterval(pollInterval);
+          updateStatus("✅ Summary Ready!", "emerald");
+
+          latestMomData = typeof data.mom === "string" ? JSON.parse(data.mom) : data.mom;
+          // Save to browser localStorage so page reloads don't wipe it
+          localStorage.setItem("saved_mom", JSON.stringify(latestMomData));
+
+          renderMomModal(latestMomData);
+          openMomModal();
+        }
+      } catch (err) {
+        console.error("Error checking summary status:", err);
+      }
+    }
+
+    // 4. Render Summary Modal
+    function renderMomModal(mom) {
+      // Reveal the top header button so the user can re-open anytime
+      document.getElementById("reopen-mom-btn").classList.remove("hidden");
+
+      const container = document.getElementById("mom-content");
+      
+      let topicsHtml = mom.topics ? mom.topics.map(t => `
+        <div class="bg-slate-950 p-4 rounded-xl border border-slate-800 space-y-1">
+          <h4 class="font-semibold text-indigo-400 text-sm">${t.title}</h4>
+          <p class="text-xs text-slate-300"><strong>Discussion:</strong> ${t.discussion}</p>
+          <p class="text-xs text-emerald-400"><strong>Decision:</strong> ${t.decisions}</p>
+        </div>
+      `).join('') : '';
+
+      let itemsHtml = mom.action_items ? mom.action_items.map(a => `
+        <tr class="border-b border-slate-800 text-xs">
+          <td class="py-2.5 px-3">${a.task}</td>
+          <td class="py-2.5 px-3 text-slate-400">${a.assignee}</td>
+          <td class="py-2.5 px-3 font-semibold text-amber-400">${a.priority}</td>
+        </tr>
+      `).join('') : '';
+
+      container.innerHTML = `
+        <div>
+          <h3 class="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">Executive Summary</h3>
+          <p class="text-slate-200 text-sm leading-relaxed bg-slate-950 p-4 rounded-xl border border-slate-800">${mom.summary}</p>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">Key Discussion Topics</h3>
+          <div class="space-y-3">${topicsHtml}</div>
+        </div>
+
+        <div>
+          <h3 class="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-2">Action Items</h3>
+          <table class="w-full text-left border-collapse bg-slate-950 rounded-xl overflow-hidden border border-slate-800">
+            <thead>
+              <tr class="border-b border-slate-800 text-slate-400 text-xs uppercase">
+                <th class="py-2 px-3">Task</th>
+                <th class="py-2 px-3">Assignee</th>
+                <th class="py-2 px-3">Priority</th>
+              </tr>
+            </thead>
+            <tbody>${itemsHtml}</tbody>
+          </table>
+        </div>
+      `;
+    }
+
+    function openMomModal() {
+      if (latestMomData) {
+        document.getElementById("mom-modal").classList.remove("hidden");
+      } else {
+        alert("No summary available yet. Deploy and stop the AI Assistant first!");
+      }
+    }
+
+    function closeMomModal() {
+      document.getElementById("mom-modal").classList.add("hidden");
+    }
+
+    // 5. Chat Sidebar Toggle
+    function toggleChat() {
+      const chat = document.getElementById("chat-sidebar");
+      if (chat.classList.contains("hidden")) {
+        chat.classList.remove("hidden");
+        chat.classList.add("flex");
+      } else {
+        chat.classList.add("hidden");
+        chat.classList.remove("flex");
+      }
+    }
+
+    function sendChatMessage() {
+      const input = document.getElementById("chat-input");
+      if (!input.value.trim()) return;
+
+      const chatBox = document.getElementById("chat-messages");
+      const msg = document.createElement("div");
+      msg.className = "bg-indigo-600/20 border border-indigo-500/30 text-indigo-200 p-2.5 rounded-lg text-xs ml-auto max-w-[85%]";
+      msg.innerText = input.value;
+      chatBox.appendChild(msg);
+      input.value = "";
+      chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    // 6. Mic / Camera Toggles
+    function toggleMic() {
+      micMuted = !micMuted;
+      document.getElementById("mic-btn").innerText = micMuted ? "🎙️ Unmute Mic" : "🎙️ Mute Mic";
+    }
+
+    function toggleCam() {
+      camOff = !camOff;
+      document.getElementById("cam-btn").innerText = camOff ? "📹 Turn On Camera" : "📹 Turn Off Camera";
+    }
+
+    // 7. Copy Markdown & Download PDF
+    function copyMarkdown() {
+      if (!latestMomData) return;
+      const text = `
+# Executive Summary
+${latestMomData.summary}
+
+# Topics
+${latestMomData.topics.map(t => `- **${t.title}**: ${t.discussion} (Decision: ${t.decisions})`).join('\n')}
+
+# Action Items
+${latestMomData.action_items.map(a => `- [ ] ${a.task} (Assignee: ${a.assignee}, Priority: ${a.priority})`).join('\n')}
+      `;
+      navigator.clipboard.writeText(text);
+      alert("Markdown copied to clipboard!");
+    }
+
+    function downloadPDF() {
+      const element = document.getElementById("mom-content");
+      html2pdf().from(element).save("Meeting_Summary.pdf");
+    }
+
+    // Status Helper
+    function updateStatus(text, color) {
+      document.getElementById("status-text").innerText = `Status: ${text}`;
+    }
+  </script>
+</body>
+</html>
